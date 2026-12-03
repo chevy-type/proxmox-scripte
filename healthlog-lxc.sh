@@ -72,11 +72,14 @@ ask CT_VLAN    "VLAN-Tag (leer = keins)"              ""
 pct status "$CTID" &>/dev/null && die "Container-ID $CTID ist bereits belegt."
 
 # ---------- Template ---------------------------------------------------------
-msg "Suche aktuelles Debian-Template …"
+ARCH=$(dpkg --print-architecture)   # amd64 auf x86 (NUC), arm64 auf ARM-Hosts
+msg "Suche aktuelles Debian-Template für ${ARCH} …"
 pveam update >/dev/null
-TEMPLATE=$(pveam available --section system | awk '{print $2}' | grep -E '^debian-13-standard' | sort -V | tail -1 || true)
-[[ -z "$TEMPLATE" ]] && TEMPLATE=$(pveam available --section system | awk '{print $2}' | grep -E '^debian-12-standard' | sort -V | tail -1)
-[[ -n "$TEMPLATE" ]] || die "Kein Debian-Template gefunden."
+find_tpl() { pveam available --section system | awk '{print $2}' \
+  | grep -E "^debian-$1-standard_.*_${ARCH}\.tar\.(zst|gz|xz)$" | sort -V | tail -1 || true; }
+TEMPLATE=$(find_tpl 13)
+[[ -z "$TEMPLATE" ]] && TEMPLATE=$(find_tpl 12)
+[[ -n "$TEMPLATE" ]] || die "Kein Debian-Template für ${ARCH} gefunden."
 if ! pveam list "$TPL_STORAGE" | grep -q "$TEMPLATE"; then
   msg "Lade $TEMPLATE herunter …"
   pveam download "$TPL_STORAGE" "$TEMPLATE" >/dev/null
@@ -92,7 +95,7 @@ ROOT_PW=$(openssl rand -base64 18)
 
 msg "Lege Container $CTID ($CT_HOST) an …"
 pct create "$CTID" "${TPL_STORAGE}:vztmpl/${TEMPLATE}" \
-  --hostname "$CT_HOST" \
+  --hostname "$CT_HOST" --arch "$ARCH" \
   --cores "$CT_CORES" --memory "$CT_RAM" --swap 512 \
   --rootfs "${CT_STORAGE}:${CT_DISK}" \
   --net0 "$NET" \
